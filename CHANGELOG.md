@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- Repeat a pipeline run with its saved trigger and inputs from the run page ([#155](https://github.com/lucafaggianelli/plombery/issues/155))
+
 - Support for DAGs and Fan-out / Dynamic Mapping tasks ([#529](https://github.com/lucafaggianelli/plombery/issues/529))
 - Show pipeline tasks as an interactive graph
 - Deployment documentation

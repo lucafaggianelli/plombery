@@ -321,6 +321,9 @@ export const getRunData = (
   },
 })
 
+export const rerunPipeline = (runId: number) =>
+  post<PipelineRun>(`runs/${runId}/rerun`)
+
 export const runPipeline = (
   pipelineId: string,
   triggerId?: string,

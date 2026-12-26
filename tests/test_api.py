@@ -6,13 +6,12 @@ import pytest
 
 from plombery import Pipeline, Trigger, task, _Plombery as Plombery
 from plombery.api import app
-from plombery.api.routers.runs import get_run_data
+from plombery.api.routers.runs import get_run_data, rerun
 from plombery.database.schemas import PipelineRunWithTaskRuns
 from plombery.orchestrator import run_pipeline_now
 from plombery.pipeline.tasks import MappingMode
 from .conftest import wait_for_run
 from .pipeline_1 import pipeline1, pipeline1_serialized
-
 
 client = TestClient(app)
 
@@ -168,6 +167,62 @@ async def test_api_serializes_the_params_of_a_trigger(app: Plombery):
     trigger = response.json()["triggers"][0]
     assert trigger["params"] == {"n": 7, "label": "from-trigger"}
     assert trigger["schedule"] == "interval[1:00:00]"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manual", [False, True])
+async def test_run_again_uses_saved_params_with_the_original_trigger(
+    app: Plombery, manual
+):
+    class Params(BaseModel):
+        count: int
+
+    app.start()
+    trigger = Trigger(
+        id="hourly",
+        name="Hourly",
+        schedule=IntervalTrigger(hours=1),
+        params=Params(count=7),
+    )
+    with Pipeline(id="repeat", params=Params, triggers=[trigger]) as pipeline:
+
+        @task
+        def noop(): ...
+
+    app.register_pipeline(pipeline)
+    saved = {"count": 0}
+    original = await run_pipeline_now(
+        pipeline, trigger=None if manual else trigger, params=saved
+    )
+    await wait_for_run(original.id)
+    repeat = await rerun(original.id)
+    finished = await wait_for_run(repeat.id)
+    assert finished.id != original.id
+    assert finished.trigger_id == original.trigger_id
+    assert finished.input_params == saved
+    assert trigger.params == Params(count=7)
+
+    if manual:
+
+        class ChangedParams(BaseModel):
+            required_label: str
+
+        pipeline.params = ChangedParams
+        with pytest.raises(HTTPException) as error:
+            await rerun(original.id)
+        assert error.value.status_code == 422
+    else:
+        pipeline.triggers.clear()
+        with pytest.raises(HTTPException) as error:
+            await rerun(original.id)
+        assert error.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_rerun_missing_run(app: Plombery):
+    with pytest.raises(HTTPException) as error:
+        await rerun(99999)
+    assert error.value.status_code == 404
 
 
 @pytest.mark.asyncio
