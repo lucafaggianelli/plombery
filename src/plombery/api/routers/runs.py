@@ -1,6 +1,8 @@
 from fastapi import APIRouter, HTTPException, Query, Response
+from pydantic import ValidationError
 
 from plombery.api.authentication import NeedsAuth
+from plombery.constants import MANUAL_TRIGGER_ID
 from plombery.database.repository import (
     get_pipeline_run,
     get_task_run_output_by_id,
@@ -8,6 +10,7 @@ from plombery.database.repository import (
 )
 from plombery.database.schemas import PipelineRun, PipelineRunWithTaskRuns
 from plombery.exceptions import InvalidDataPath
+from plombery.orchestrator import orchestrator, run_pipeline_now
 from plombery.orchestrator.data_storage import read_logs_file
 from plombery.schemas import TaskOutputData
 
@@ -67,6 +70,41 @@ def get_run(run_id: int) -> PipelineRunWithTaskRuns:
         raise HTTPException(404, f"The pipeline run {run_id} doesn't exist")
 
     return PipelineRunWithTaskRuns.model_validate(pipeline_run)
+
+
+@router.post(
+    "/{run_id}/rerun", description="Start a new run with the saved trigger and inputs"
+)
+async def rerun(run_id: int) -> PipelineRun:
+    previous = get_pipeline_run(run_id)
+    if not previous:
+        raise HTTPException(404, f"The pipeline run {run_id} doesn't exist")
+
+    pipeline = orchestrator.get_pipeline(previous.pipeline_id)
+    if not pipeline:
+        raise HTTPException(404, f"Pipeline {previous.pipeline_id} not found")
+    if not pipeline.runnable:
+        raise HTTPException(409, "The pipeline is not runnable")
+
+    trigger = None
+    if previous.trigger_id != MANUAL_TRIGGER_ID:
+        trigger = next(
+            (t for t in pipeline.triggers if t.id == previous.trigger_id), None
+        )
+        if trigger is None:
+            raise HTTPException(404, f"Trigger {previous.trigger_id} not found")
+
+    if pipeline.params:
+        try:
+            pipeline.params.model_validate(previous.input_params or {})
+        except ValidationError as exc:
+            raise HTTPException(
+                422, "Saved inputs no longer match this pipeline"
+            ) from exc
+
+    return await run_pipeline_now(
+        pipeline, trigger=trigger, params=previous.input_params, reason="rerun"
+    )
 
 
 @router.get(

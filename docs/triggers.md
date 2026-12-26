@@ -45,6 +45,16 @@ Parameters are configurable also when you run a pipeline via the HTTP trigger,
 just pass the parameters as JSON body in the HTTP request.
 
 
+## Repeat a run
+
+Choose **Run again** on a run's detail page to start a new run with the original
+trigger and saved input parameters. The page opens the new run. Plombery uses
+the current pipeline definition, even if it has changed since the original run.
+
+The equivalent HTTP request is `POST /api/runs/{run_id}/rerun` with no request
+body. Plombery checks that the trigger still exists and that the saved inputs
+match the current pipeline before starting it.
+
 ## Schedules
 
 Scheduling a pipeline is probably the first thing you're looking for
